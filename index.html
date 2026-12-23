@@ -1,0 +1,14 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Лесной заезд</title>
+<style>*{margin:0;box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{overflow:hidden;background:#140f2d;color:#fff;font:700 16px system-ui;touch-action:none}canvas{display:block}
+button{position:fixed;border:2px solid #fff8;border-radius:20px;background:#140f2db0;color:#fff;font:800 20px system-ui;width:84px;height:78px;touch-action:none}
+#l{left:max(16px,env(safe-area-inset-left));bottom:16px}#r{left:calc(max(16px,env(safe-area-inset-left)) + 98px);bottom:16px}
+#g{right:max(16px,env(safe-area-inset-right));bottom:16px;height:120px;background:#8a6a10c0}#b{right:calc(max(16px,env(safe-area-inset-right)) + 98px);bottom:16px;background:#8a2030c0}
+#n{right:max(16px,env(safe-area-inset-right));bottom:148px;background:#0b6f8fc0}#d{right:calc(max(16px,env(safe-area-inset-right)) + 98px);bottom:108px}
+#hud{position:fixed;top:10px;left:0;right:0;text-align:center;font-size:22px;text-shadow:0 2px 4px #000;pointer-events:none}
+#go{left:50%;top:50%;transform:translate(-50%,-50%);width:240px;background:#ff2e63}
+#rot{display:none;position:fixed;inset:0;background:#140f2d;z-index:9;align-items:center;justify-content:center;font-size:24px}@media(orientation:portrait){#rot{display:flex}}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head><body>
+<div id="hud">Загрузка…</div>
+<button id="l">◀</button><button id="r">▶</button><button id="b">Тормоз</button><button id="g">Газ</button><button id="d">Дрифт</button><button id="n">Нитро</button>
+<button id="go" hidden>Поехали</button><div id="rot">Поверни телефон набок</div>
+<script type="module" src="js/main.js"></script></body></html>
