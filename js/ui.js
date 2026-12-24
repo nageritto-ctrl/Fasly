@@ -6,7 +6,7 @@ export const CARS = {
   white: { name: 'Иней', s: [70, 80, 95], driver: 'white', paint: 0xdfe6ee },
 };
 export const key = {};
-export let car = 'pepper';
+export let car = 'pepper', map = 'forest';
 
 // звук
 const ac = new AudioContext(), gains = {}, buf = {};
@@ -58,6 +58,14 @@ for (const n in N) {
   b.onclick = () => { if (on) { on.stop(); on = null; } else { const s = play(n, n.endsWith('loop')); if (n.endsWith('loop')) on = s; } b.classList.toggle('sel', !!on); };
   $('#list').append(b);
 }
+
+const maps = document.createElement('div'); maps.className = 'row';
+for (const [id, name] of [['forest', 'Лес'], ['oval', 'Овал']]) {
+  const b = document.createElement('button'); b.textContent = name; b.className = id === map ? 'sel' : '';
+  b.onclick = () => { map = id; play('ui_click'); [...maps.children].forEach(x => x.classList.toggle('sel', x === b)); };
+  maps.append(b);
+}
+$('.side').prepend(maps);
 
 // управление
 function hold(el, k) {

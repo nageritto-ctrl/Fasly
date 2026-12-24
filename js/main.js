@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadSpectators } from './spectators.js';
 import * as ui from './ui.js';
+import { speedway } from './speedway.js';
 const { key, play } = ui, $ = q => document.querySelector(q);
-const G = { x0: -145, z0: -105, W: 291, D: 211 };
-const CP = [[28.4, 60.3], [-79.4, 53.7], [-74.7, -41.6], [29.3, -69.4]], FINISH = [110.2, 7], START = [108.9, 12, Math.atan2(-0.963, -0.269)];
+let G = { x0: -145, z0: -105, W: 291, D: 211 };
+let CP = [[28.4, 60.3], [-79.4, 53.7], [-74.7, -41.6], [29.3, -69.4]], FINISH = [110.2, 7], START = [108.9, 12, Math.atan2(-0.963, -0.269)];
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.domElement.id = 'view'; document.body.prepend(renderer.domElement);
@@ -24,11 +25,11 @@ const [track, hb] = await Promise.all([
 ]).catch(e => { goBtn.textContent = 'Ошибка загрузки'; throw e; });
 const data = new Float32Array(hb), N = G.W * G.D;
 const cell = (x, z) => [Math.max(0, Math.min(G.W - 1.001, x - G.x0)), Math.max(0, Math.min(G.D - 1.001, z - G.z0))];
-function ground(x, z) {
+function forestGround(x, z) {
   const [u, v] = cell(x, z), i = u | 0, j = v | 0, a = u - i, b = v - j, p = j * G.W + i;
   return (data[p] * (1 - a) + data[p + 1] * a) * (1 - b) + (data[p + G.W] * (1 - a) + data[p + G.W + 1] * a) * b;
 }
-const onRoad = (x, z) => { const [u, v] = cell(x, z); return data[N + Math.round(v) * G.W + Math.round(u)] > 0; };
+const forestRoad = (x, z) => { const [u, v] = cell(x, z); return data[N + Math.round(v) * G.W + Math.round(u)] > 0; };
 
 // сетка препятствий, клетка 0.5 м
 const SW = G.W * 2, SD = G.D * 2, solid = new Uint8Array(SW * SD);
@@ -51,13 +52,13 @@ track.scene.traverse(o => {
     const n = Math.min(60, Math.ceil(Math.max(va.distanceTo(vb), va.distanceTo(vc), vb.distanceTo(vc)) / 0.3) || 1);
     for (let i = 0; i <= n; i++) for (let j = 0; j <= n - i; j++) {
       q.copy(va).multiplyScalar(1 - (i + j) / n).addScaledVector(vb, i / n).addScaledVector(vc, j / n);
-      const h = q.y - ground(q.x, q.z);
+      const h = q.y - forestGround(q.x, q.z);
       if (h > 0.35 && h < 1.5) mark(q.x, q.z);
     }
   }
 });
 // выталкивает круг из препятствий, возвращает смещение
-function push(x, z, r) {
+function forestPush(x, z, r) {
   let px = 0, pz = 0;
   for (let j = Math.floor((z - r - G.z0) * 2); j <= (z + r - G.z0) * 2; j++)
     for (let i = Math.floor((x - r - G.x0) * 2); i <= (x + r - G.x0) * 2; i++) {
@@ -69,11 +70,22 @@ function push(x, z, r) {
 }
 
 // деревья и прочие копии объединяем, чтобы телефон не тормозил
+const forest = new THREE.Group(); scene.add(forest);
 const groups = new Map();
 track.scene.traverse(o => { if (o.isMesh) { const k = o.geometry.uuid + o.material.uuid; (groups.get(k) || groups.set(k, []).get(k)).push(o); } });
 for (const list of groups.values()) {
   const m = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
-  list.forEach((o, i) => m.setMatrixAt(i, o.matrixWorld)); m.computeBoundingSphere(); scene.add(m);
+  list.forEach((o, i) => m.setMatrixAt(i, o.matrixWorld)); m.computeBoundingSphere(); forest.add(m);
+}
+
+const FOREST = { G, ground: forestGround, onRoad: forestRoad, push: forestPush, CP, FINISH, START, laps: 1, speed: 1, radius: 12 };
+let T, ground, onRoad, push, START_, oval = null;
+function setTrack(id) {
+  if (id === 'oval' && !oval) { oval = speedway.build(); scene.add(oval.group); }
+  T = id === 'oval' ? speedway : FOREST;
+  ({ G, ground, onRoad, push, CP, FINISH, START: START_ } = T);
+  forest.visible = T === FOREST; if (oval) oval.group.visible = T === speedway;
+  scene.fog.far = T === FOREST ? 320 : 700; camera.far = T === FOREST ? 600 : 1200; camera.updateProjectionMatrix();
 }
 
 const car = new THREE.Group(); car.rotation.order = 'YZX'; scene.add(car);
@@ -108,19 +120,19 @@ function effect(n, on) {
 }
 
 let crowd = null;
-loadSpectators(scene, { isPlaying: false, stop() {}, play: () => play('crowd_cheer') }).then(c => crowd = c).catch(e => console.warn(e));
+loadSpectators(forest, { isPlaying: false, stop() {}, play: () => play('crowd_cheer') }).then(c => crowd = c).catch(e => console.warn(e));
 
 const pos = new THREE.Vector3(), want = new THREE.Vector3(), look = new THREE.Vector3();
 let yaw, move, speed, state = 'wait', time, next, nitro, smoke, run = 0, braking, boosting, snap, loops = {};
 function reset() {
-  run++; [pos.x, pos.z, yaw] = START; move = yaw; speed = time = next = smoke = 0; nitro = 3; state = 'wait'; snap = true;
+  run++; [pos.x, pos.z, yaw] = START_; move = yaw; speed = time = next = smoke = 0; nitro = 3; state = 'wait'; snap = true;
   Object.values(loops).forEach(l => l.stop()); loops = {};
   for (const n in cur?.fx || {}) effect(n, false);
 }
-reset();
+setTrack('forest'); reset();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function start() {
-  reset(); const id = run;
+  setTrack(ui.map); drawMap(); reset(); const id = run;
   ui.askGyro(); ui.show('start'); ui.hud(); $('#num').style.display = ''; $('#num').textContent = '…'; $('.spd b').textContent = 0;
   renderer.setPixelRatio(Math.min(devicePixelRatio, { 'Высокое': 1.5, 'Среднее': 1.15, 'Низкое': 0.8 }[ui.setting(0)]));
   shadow.visible = ui.setting(1) === 'Вкл'; $('#fps').hidden = ui.setting(3) !== 'Вкл';
@@ -147,7 +159,7 @@ function step(dt) {
   const gas = racing && !brake && (key.g || ui.option('auto') === 'Вкл');
   const road = onRoad(pos.x, pos.z), boost = racing && !!key.n && nitro > 0;
   nitro = boost ? nitro - dt : Math.min(3, nitro + dt * 0.2);
-  const top = (road ? 45 * sp / 85 : 18) + (boost ? 15 : 0);
+  const top = (road ? 45 * T.speed * sp / 85 : 18) + (boost ? 15 : 0);
   speed += ((gas ? 14 * ac / 85 : 0) + (boost ? 18 : 0) - (brake ? (speed > 0 ? 28 : 8) : 0)) * dt;
   speed -= speed * (gas || brake ? 0.12 : 0.6) * dt;
   if (speed > top) speed += (top - speed) * Math.min(1, dt * 2.5);
@@ -188,22 +200,25 @@ function step(dt) {
   if (!racing) return;
   time += dt;
   const t = CP[next] || FINISH;
-  if (Math.hypot(pos.x - t[0], pos.z - t[1]) < 12) {
+  if (Math.hypot(pos.x - t[0], pos.z - t[1]) < T.radius) {
     if (next < CP.length) { next++; play('checkpoint'); }
     else {
-      state = 'finish'; play('win_fanfare'); crowd?.celebrate(7);
+      state = 'finish'; play('win_fanfare'); if (T === FOREST) crowd?.celebrate(7); else { oval.celebrate(7); play('crowd_cheer'); }
       $('#time').textContent = `${time.toFixed(1)} с`; ui.show('win');
     }
   }
   $('.spd b').textContent = Math.round(Math.abs(speed) * 3.6);
-  $('#cp').textContent = `${time.toFixed(1)} с · ${next}/${CP.length}`;
+  $('#cp').textContent = T.laps > 1 ? `${time.toFixed(1)} с · круг ${Math.min(T.laps, 1 + Math.floor(next / 4))}/${T.laps}` : `${time.toFixed(1)} с · ${next}/${CP.length}`;
   $('#nitro').style.opacity = 0.35 + 0.65 * nitro / 3;
 }
 
 // мини-карта из той же маски дороги
-const roadMap = document.createElement('canvas'); roadMap.width = G.W; roadMap.height = G.D;
-const rg = roadMap.getContext('2d'); rg.fillStyle = '#fff8f0';
-for (let j = 0; j < G.D; j++) for (let i = 0; i < G.W; i++) if (data[N + j * G.W + i] > 0) rg.fillRect(i, j, 1, 1);
+const roadMap = document.createElement('canvas');
+function drawMap() {
+  roadMap.width = G.W; roadMap.height = G.D;
+  const rg = roadMap.getContext('2d'); rg.fillStyle = '#fff8f0';
+  for (let j = 0; j < G.D; j++) for (let i = 0; i < G.W; i++) if (onRoad(G.x0 + i, G.z0 + j)) rg.fillRect(i, j, 1, 1);
+}
 const mm = $('#mm').getContext('2d');
 function minimap() {
   mm.clearRect(0, 0, 228, 228); mm.save(); mm.translate(114, 114);
@@ -220,9 +235,10 @@ renderer.setAnimationLoop(() => {
   if (state !== 'wait') step(dt);
   const fx = Math.cos(yaw), fz = -Math.sin(yaw);
   const front = ground(pos.x + fx * 1.4, pos.z + fz * 1.4), back = ground(pos.x - fx * 1.4, pos.z - fz * 1.4), y = (front + back) / 2;
-  car.position.set(pos.x, y, pos.z); car.rotation.set(0, yaw, Math.atan2(front - back, 2.8));
+  car.position.set(pos.x, y, pos.z); const rx = Math.sin(yaw), rz = Math.cos(yaw), roll = Math.atan2(ground(pos.x - rx, pos.z - rz) - ground(pos.x + rx, pos.z + rz), 2);
+  car.rotation.set(roll, yaw, Math.atan2(front - back, 2.8));
   cur?.wheels.forEach(w => w.rotation.z -= speed * dt / 0.36);
-  cur?.mixer.update(dt); crowd?.update(dt);
+  cur?.mixer.update(dt); crowd?.update(dt); oval?.update(dt);
   const view = ui.setting(2);
   if (cur?.driver) cur.driver.visible = view !== 'Кабина';
   if (view === 'Сзади') {
@@ -240,4 +256,4 @@ renderer.setAnimationLoop(() => {
   if (state === 'race') minimap();
   renderer.render(scene, camera);
 });
-window.__game = { pos, solid, SW, SD, G, push, onRoad, CP, FINISH, START, get state() { return state; }, get speed() { return speed; } };
+window.__game = { pos, get T() { return T; }, get next() { return next; }, get state() { return state; }, get speed() { return speed; } };
