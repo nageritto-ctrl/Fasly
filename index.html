@@ -1,14 +1,79 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>Лесной заезд</title>
-<style>*{margin:0;box-sizing:border-box;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}body{overflow:hidden;background:#140f2d;color:#fff;font:700 16px system-ui;touch-action:none}canvas{display:block}
-button{position:fixed;border:2px solid #fff8;border-radius:20px;background:#140f2db0;color:#fff;font:800 20px system-ui;width:84px;height:78px;touch-action:none}
-#l{left:max(16px,env(safe-area-inset-left));bottom:16px}#r{left:calc(max(16px,env(safe-area-inset-left)) + 98px);bottom:16px}
-#g{right:max(16px,env(safe-area-inset-right));bottom:16px;height:120px;background:#8a6a10c0}#b{right:calc(max(16px,env(safe-area-inset-right)) + 98px);bottom:16px;background:#8a2030c0}
-#n{right:max(16px,env(safe-area-inset-right));bottom:148px;background:#0b6f8fc0}#d{right:calc(max(16px,env(safe-area-inset-right)) + 98px);bottom:108px}
-#hud{position:fixed;top:10px;left:0;right:0;text-align:center;font-size:22px;text-shadow:0 2px 4px #000;pointer-events:none}
-#go{left:50%;top:50%;transform:translate(-50%,-50%);width:240px;background:#ff2e63}
-#rot{display:none;position:fixed;inset:0;background:#140f2d;z-index:9;align-items:center;justify-content:center;font-size:24px}@media(orientation:portrait){#rot{display:flex}}</style>
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head><body>
-<div id="hud">Загрузка…</div>
-<button id="l">◀</button><button id="r">▶</button><button id="b">Тормоз</button><button id="g">Газ</button><button id="d">Дрифт</button><button id="n">Нитро</button>
-<button id="go" hidden>Поехали</button><div id="rot">Поверни телефон набок</div>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,500;0,800;1,800;1,900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#140f2d;--hot:#ff2e63;--sun:#ffc53d;--w:#fff8f0}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:#0c0920;overscroll-behavior:none}
+#safe{position:fixed;inset:env(safe-area-inset-top,0) env(safe-area-inset-right,0) env(safe-area-inset-bottom,0) env(safe-area-inset-left,0)}
+#game{position:absolute;left:50%;top:50%;height:400px;overflow:hidden;color:var(--w);font:500 15px Rubik,sans-serif;user-select:none;touch-action:manipulation;background:linear-gradient(#1b1650,#6a2a78 40%,#ff5d73 62%,#ffb45c 70%,#211a3d 70.2%,#0c0920)}
+.bg{position:absolute;inset:0;overflow:hidden}
+.sun{position:absolute;left:52%;top:170px;width:150px;height:150px;border-radius:50%;background:linear-gradient(#fff0a8,#ff6a5c)}
+.trees{position:absolute;left:0;right:0;top:220px;height:62px;background:#1d1440;clip-path:polygon(0 100%,0 55%,4% 20%,7% 65%,11% 5%,15% 60%,19% 30%,23% 70%,29% 40%,34% 75%,41% 55%,48% 85%,55% 60%,62% 82%,68% 45%,73% 70%,78% 15%,82% 62%,87% 0,91% 58%,95% 25%,100% 60%,100% 100%)}
+.road{position:absolute;top:280px;bottom:0;left:-30%;right:-30%;background:repeating-linear-gradient(90deg,#fff2 0 3px,#0000 3px 12%);transform:perspective(240px) rotateX(48deg);transform-origin:top}
+section{display:none;position:absolute;inset:0;padding:14px 24px}section.on{display:flex;flex-direction:column;gap:10px}
+h1,h2{font-weight:900;font-style:italic;line-height:.92;text-shadow:3px 3px 0 var(--hot)}h1{font-size:46px}h2{font-size:34px}
+button{font:italic 800 16px Rubik,sans-serif;color:var(--w);background:#140f2de0;border:0;padding:10px 16px;min-height:42px;cursor:pointer;clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
+button:active{transform:scale(.95)}button:focus-visible{outline:3px solid var(--sun);outline-offset:-5px}
+.sel{background:var(--w);color:var(--ink)}
+#menu h1{position:absolute;left:24px;top:14px}
+.side{position:absolute;left:24px;top:130px;bottom:14px;width:220px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px}
+.side .go{background:var(--hot);font-size:28px;min-height:76px}
+.stage{position:absolute;left:250px;right:12px;top:10px;bottom:70px;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.stage img{width:100%;height:220px;object-fit:contain;filter:drop-shadow(0 16px 10px #000a)}
+.info{display:flex;gap:18px;align-items:center}.info b{font:italic 900 24px Rubik}
+.st{display:grid;grid-template-columns:auto 100px;gap:1px 8px;font-size:12px}
+.st i{height:7px;align-self:center;background:linear-gradient(90deg,var(--sun) var(--v),#fff3 0)}
+#cars{position:absolute;left:280px;right:24px;bottom:14px}
+.row{display:flex;gap:8px}.row>button{flex:1}
+.cols{flex:1;display:flex;gap:14px;min-height:0}.tabs{width:170px;display:flex;flex-direction:column;gap:8px}.tabs button:last-child{margin-top:auto;background:var(--hot)}
+.panel{flex:1;background:#140f2deb;padding:6px 18px;border-top:5px solid var(--sun)}
+.tab{display:none;height:100%;flex-direction:column;justify-content:space-around}.tab.on{display:flex}
+.opt,.vrow{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #fff2;flex:1}
+.opt .row>button,.vrow button{flex:none;background:#ffffff1a;font-size:14px}.opt .row>.sel{background:var(--sun);color:var(--ink)}
+.vrow .row{align-items:center}.vrow button{width:64px;font-size:24px}output{font:800 italic 22px Rubik;width:3.5ch;text-align:center}
+#list{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}#list button{font-size:13px;padding:6px;min-height:52px}
+.head{display:flex;justify-content:space-between;align-items:center}
+.crowd{display:flex;align-items:flex-end;justify-content:center;flex:1;border-bottom:8px solid var(--sun)}
+.p{width:4.5%;height:var(--h);background:var(--c);border-radius:40% 40% 0 0;position:relative;margin:0 1px}
+.p:before{content:"";position:absolute;width:100%;aspect-ratio:1;border-radius:50%;background:#e8b48c;bottom:100%}
+.cheer .p{animation:j .5s 14}@keyframes j{50%{transform:translateY(calc(var(--h)*-.6))}}
+@media(prefers-reduced-motion:reduce){.cheer .p{animation:none}}
+#start>*{position:absolute}#num{left:0;right:0;top:110px;text-align:center;font-size:130px;pointer-events:none}
+.map{left:16px;top:14px;width:120px;height:120px;background:#140f2dc0;border-radius:50%;border:3px solid var(--sun);display:flex;align-items:center;justify-content:center}.map img{max-width:80%;max-height:80%}
+.map:after{content:"";position:absolute;width:10px;height:10px;border-radius:50%;background:var(--hot)}
+.pause{right:16px;top:14px}.spd{left:50%;bottom:14px;transform:translateX(-50%) skewX(-8deg);font-weight:800}.spd b{font:italic 900 52px Rubik}
+.hb{touch-action:none;cursor:pointer;display:flex;align-items:center;justify-content:center;filter:drop-shadow(0 4px 6px #0008)}.hb.on{transform:scale(.9);filter:brightness(1.5)}
+#arrows{left:20px;bottom:20px;display:flex;gap:16px}#arrows .hb{width:92px;height:92px;border-radius:24px;background:#140f2dd0;border:3px solid #fff8}
+#wheel{left:18px;bottom:10px;width:184px;touch-action:none;cursor:grab}
+#gyro{left:24px;bottom:30px;text-align:center}.phone{width:110px;height:62px;border:4px solid var(--w);border-radius:12px;margin:0 auto 8px;font-size:34px;transform:rotate(-14deg)}
+.round{width:80px;height:80px;border-radius:50%;font:italic 900 15px Rubik;border:5px solid}
+#nitro{right:40px;bottom:142px;background:#0b6f8f;border-color:#5ef2ff}#drift{right:178px;bottom:110px;background:#8a2048;border-color:var(--hot)}
+.peds{right:20px;bottom:14px;display:flex;gap:14px;align-items:flex-end}
+#view{position:fixed;inset:0}#safe{z-index:1}#game{touch-action:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#game.race{background:none}#game.race .bg{display:none}#start{display:none}#start.on{display:block}
+.map canvas{width:114px;height:114px;border-radius:50%}.map:after{display:none}
+#win{align-items:center;justify-content:flex-start;text-shadow:0 2px 6px #000}#win .row{margin-top:auto}#time{font:italic 900 34px Rubik,sans-serif}
+#fps{position:absolute;left:150px;top:14px}#cp{position:absolute;left:0;right:0;top:14px;text-align:center;font:italic 900 22px Rubik,sans-serif;text-shadow:0 2px 4px #000;pointer-events:none}
+#rot{display:none;position:fixed;inset:0;background:#140f2d;color:#fff;z-index:9;align-items:center;justify-content:center;font:800 24px sans-serif}@media(orientation:portrait){#rot{display:flex}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script></head><body><div id="safe"><div id="game"><div class="bg"><div class="sun"></div><div class="trees"></div><div class="road"></div></div>
+<section id="menu" class="on"><h1>Лесной<br>заезд</h1><div class="stage"><img id="car" alt="Выбранная машина"><div class="info"><b id="name"></b><div class="st"><span>Скорость</span><i></i><span>Разгон</span><i></i><span>Дрифт</span><i></i></div></div></div>
+
+<div class="row" id="cars"><button data-c="pepper">Перец</button><button data-c="black">Ночь</button><button data-c="white">Иней</button></div>
+<div class="side"><button class="go" data-s="start">Гонка</button><button data-s="set">Настройки</button><button data-s="snd">Звуки</button></div></section>
+<section id="set"><h2>Настройки</h2><div class="cols"><div class="tabs"><button class="sel" data-t="t1">Звук</button><button data-t="t2">Графика</button><button data-t="t3">Управление</button><button data-s="menu">Назад</button></div>
+<div class="panel"><div class="tab on" id="t1"><div class="vrow">Музыка<div class="row"><button data-d="-10">−</button><input type="hidden" id="vm" value="60"><output>60</output><button data-d="10">+</button></div></div><div class="vrow">Эффекты<div class="row"><button data-d="-10">−</button><input type="hidden" id="vs" value="80"><output>80</output><button data-d="10">+</button></div></div><div class="vrow">Зрители<div class="row"><button data-d="-10">−</button><input type="hidden" id="vc" value="90"><output>90</output><button data-d="10">+</button></div></div></div>
+<div class="tab" id="t2"><div class="opt">Качество<div class="row"><button class=sel>Высокое</button><button>Среднее</button><button>Низкое</button></div></div><div class="opt">Тени<div class="row"><button class=sel>Вкл</button><button>Выкл</button></div></div><div class="opt">Камера<div class="row"><button class=sel>Сзади</button><button>Кабина</button><button>Капот</button></div></div><div class="opt">Счётчик FPS<div class="row"><button class=sel>Выкл</button><button>Вкл</button></div></div></div>
+<div class="tab" id="t3"><div class="opt">Управление<div class="row" id="ctl"><button class=sel>Стрелки</button><button>Руль</button><button>Гироскоп</button></div></div><div class="opt">Авто скорость<div class="row" id="auto"><button class=sel>Выкл</button><button>Вкл</button></div></div></div></div></div></section>
+<section id="snd"><div class="head"><h2>Звуки</h2><div class="row"><button data-s="win">Экран победы</button><button data-s="menu">Назад</button></div></div><div id="list"></div></section>
+<section id="start"><h1 id="num">3</h1>
+<div class="map"><canvas id="mm" width="228" height="228"></canvas></div><div id="cp"></div><div id="fps"></div>
+<button data-s="menu" class="pause" aria-label="Пауза">II</button>
+<div class="spd"><b>0</b> км/ч</div>
+<div id="arrows"><div class="hb"><svg viewBox="0 0 40 40" width="46"><path d="M27 6 9 20l18 14z" fill="currentColor"/></svg></div><div class="hb"><svg viewBox="0 0 40 40" width="46"><path d="M13 6l18 14-18 14z" fill="currentColor"/></svg></div></div>
+<svg id="wheel" viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="#140f2d66" stroke="#140f2d" stroke-width="22"/><circle cx="100" cy="100" r="86" fill="none" stroke="#fff8f0" stroke-width="3"/><path d="M20 92Q100 62 180 92L176 112Q128 108 118 182H82Q72 108 24 112Z" fill="#241d45"/><path d="M90 6h20v24H90z" fill="#ff2e63"/><circle cx="100" cy="112" r="24" fill="#ffc53d"/></svg>
+<div id="gyro"><div class="phone">↔</div>Наклоняй телефон</div>
+<div class="hb round" id="nitro">NITRO</div><div class="hb round" id="drift">ДРИФТ</div>
+<div class="peds"><div class="hb ped" id="brk" aria-label="Тормоз"><svg width="70" height="76" viewBox="0 0 60 100" preserveAspectRatio="none"><rect x="3" y="3" width="54" height="94" rx="12" fill="#241d45" stroke="#ff2e63" stroke-width="5"/><path d="M12 22h36M12 41h36M12 60h36M12 79h36" stroke="#ff2e63" stroke-width="7" stroke-linecap="round"/></svg></div><div class="hb ped" id="gas" aria-label="Газ"><svg width="54" height="112" viewBox="0 0 60 100" preserveAspectRatio="none"><rect x="3" y="3" width="54" height="94" rx="12" fill="#241d45" stroke="#ffc53d" stroke-width="5"/><path d="M12 22h36M12 41h36M12 60h36M12 79h36" stroke="#ffc53d" stroke-width="7" stroke-linecap="round"/></svg></div></div></section>
+<section id="win"><h2>Победа!</h2><div id="time"></div><div class="row"><button id="again">Ещё раз</button><button data-s="menu">В меню</button></div></section>
+</div></div><div id="rot">Поверни телефон набок</div>
 <script type="module" src="js/main.js"></script></body></html>
