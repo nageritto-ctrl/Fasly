@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { loadSpectators } from './spectators.js';
 import * as ui from './ui.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { speedway } from './speedway.js';
 const { key, play } = ui, $ = q => document.querySelector(q);
 let G = { x0: -145, z0: -105, W: 291, D: 211 };
@@ -17,6 +18,9 @@ const camera = new THREE.PerspectiveCamera(65, 1, 0.1, 600);
 function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
 addEventListener('resize', resize); resize();
 
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15; renderer.shadowMap.enabled = true;
+const envMap = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024); Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 1, far: 60 }); scene.add(sun.target);
 const loader = new GLTFLoader();
 const goBtn = $('[data-s=start]'); goBtn.textContent = 'Загрузка…'; goBtn.disabled = true;
 const [track, hb] = await Promise.all([
@@ -75,18 +79,36 @@ const groups = new Map();
 track.scene.traverse(o => { if (o.isMesh) { const k = o.geometry.uuid + o.material.uuid; (groups.get(k) || groups.set(k, []).get(k)).push(o); } });
 for (const list of groups.values()) {
   const m = new THREE.InstancedMesh(list[0].geometry, list[0].material, list.length);
-  list.forEach((o, i) => m.setMatrixAt(i, o.matrixWorld)); m.computeBoundingSphere(); forest.add(m);
+  list.forEach((o, i) => m.setMatrixAt(i, o.matrixWorld)); m.computeBoundingSphere(); m.receiveShadow = true; forest.add(m);
 }
 
 const FOREST = { G, ground: forestGround, onRoad: forestRoad, push: forestPush, CP, FINISH, START, laps: 1, speed: 1, radius: 12 };
 let T, ground, onRoad, push, START_, oval = null;
-function setTrack(id) {
-  if (id === 'oval' && !oval) { oval = speedway.build(); scene.add(oval.group); }
+async function setTrack(id) {
+  if (id === 'oval' && !oval) { oval = await speedway.build(loader); scene.add(oval.group); }
   T = id === 'oval' ? speedway : FOREST;
   ({ G, ground, onRoad, push, CP, FINISH, START: START_ } = T);
-  forest.visible = T === FOREST; if (oval) oval.group.visible = T === speedway;
-  scene.fog.far = T === FOREST ? 320 : 700; camera.far = T === FOREST ? 600 : 1200; camera.updateProjectionMatrix();
+  forest.visible = T === FOREST;
+  const arena = T === speedway;
+  scene.environment = arena ? env : null; scene.fog.color.set(arena ? 0x8a5a72 : 0x9fc4e8);
+  renderer.toneMapping = arena ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 1.15;
+  lampLight.visible = arena; if (oval) oval.group.visible = T === speedway;
+  const night = T !== FOREST;
+  scene.fog.color.set(night ? 0xc98a78 : 0x9fc4e8); scene.fog.near = night ? 200 : 90; scene.fog.far = night ? 900 : 320;
+  sun.color.set(night ? 0xffd2a0 : 0xfff0d0); sun.intensity = night ? 2.4 : 1.8; camera.far = T === FOREST ? 600 : 1200; camera.updateProjectionMatrix();
 }
+
+// отражения заката, свет и тень для овала
+const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene();
+const envSky = new THREE.SphereGeometry(10, 32, 16), ec = [], c1 = new THREE.Color(), hi = new THREE.Color(0x6a7cff), mid = new THREE.Color(0xffc9a0), low = new THREE.Color(0x2a2a33);
+for (let i = 0; i < envSky.attributes.position.count; i++) { const h = envSky.attributes.position.getY(i) / 10; c1.copy(mid).lerp(h > 0 ? hi : low, Math.min(1, Math.abs(h) * 2)); ec.push(c1.r, c1.g, c1.b); }
+envSky.setAttribute('color', new THREE.Float32BufferAttribute(ec, 3));
+envScene.add(new THREE.Mesh(envSky, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+for (let i = 0; i < 8; i++) { const lamp = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.7), new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 7.5, 6) })); lamp.position.set(Math.cos(i * 0.785) * 8, 4, Math.sin(i * 0.785) * 8); lamp.lookAt(0, 0, 0); envScene.add(lamp); }
+const env = pmrem.fromScene(envScene, 0.02).texture;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const lampLight = new THREE.DirectionalLight(0xffe6bd, 0.7); lampLight.castShadow = true; lampLight.shadow.mapSize.set(1024, 1024);
+Object.assign(lampLight.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 40 }); scene.add(lampLight, lampLight.target);
 
 const car = new THREE.Group(); car.rotation.order = 'YZX'; scene.add(car);
 const shadow = new THREE.Mesh(new THREE.CircleGeometry(1, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.35, depthWrite: false }));
@@ -106,6 +128,7 @@ async function loadCar(id) {
   });
   const driver = await loader.loadAsync(`drivers/driver_${c.driver}.glb`).then(g => g.scene).catch(() => null);
   if (driver) model.add(driver);
+  model.traverse(o => { if (o.isMesh && !/^fx_/.test(o.name)) { o.castShadow = true; if (o.material.isMeshStandardMaterial) { o.material.envMap = envMap; o.material.envMapIntensity = 0.7; } } });
   const mixer = new THREE.AnimationMixer(model), fx = {};
   for (const n of ['dust_start', 'drift', 'dust_brake', 'nitro', 'smoke']) {
     const obj = model.getObjectByName('fx_' + n), clip = THREE.AnimationClip.findByName(file.animations, n);
@@ -132,13 +155,14 @@ function reset() {
 setTrack('forest'); reset();
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function start() {
-  setTrack(ui.map); drawMap(); reset(); const id = run;
+  reset(); const id = run; await setTrack(ui.map); if (id !== run) return; [pos.x, pos.z, yaw] = START_; move = yaw; drawMap();
   ui.askGyro(); ui.show('start'); ui.hud(); $('#num').style.display = ''; $('#num').textContent = '…'; $('.spd b').textContent = 0;
   renderer.setPixelRatio(Math.min(devicePixelRatio, { 'Высокое': 1.5, 'Среднее': 1.15, 'Низкое': 0.8 }[ui.setting(0)]));
-  shadow.visible = ui.setting(1) === 'Вкл'; $('#fps').hidden = ui.setting(3) !== 'Вкл';
+  shadow.visible = false; sun.castShadow = ui.setting(1) === 'Вкл'; $('#fps').hidden = ui.setting(3) !== 'Вкл';
   const [next_] = await Promise.all([loadCar(ui.car), ui.ready]);
   if (id !== run) return;
   if (cur) car.remove(cur.model);
+  next_.model.traverse(o => { if (o.isMesh) o.castShadow = !/^fx_/.test(o.name) && !/^fx_/.test(o.parent.name); });
   cur = next_; car.add(cur.model);
   for (const t of ['3', '2', '1']) { $('#num').textContent = t; play('countdown'); await wait(900); if (id !== run) return; }
   $('#num').textContent = 'Старт!'; play('go'); state = 'race';
@@ -237,6 +261,9 @@ renderer.setAnimationLoop(() => {
   const front = ground(pos.x + fx * 1.4, pos.z + fz * 1.4), back = ground(pos.x - fx * 1.4, pos.z - fz * 1.4), y = (front + back) / 2;
   car.position.set(pos.x, y, pos.z); const rx = Math.sin(yaw), rz = Math.cos(yaw), roll = Math.atan2(ground(pos.x - rx, pos.z - rz) - ground(pos.x + rx, pos.z + rz), 2);
   car.rotation.set(roll, yaw, Math.atan2(front - back, 2.8));
+  lampLight.position.set(pos.x + 6, y + 14, pos.z + 4); lampLight.target.position.set(pos.x, y, pos.z);
+  lampLight.castShadow = shadow.visible;
+  sun.position.set(pos.x + 8, y + 18, pos.z + 6); sun.target.position.set(pos.x, y, pos.z);
   cur?.wheels.forEach(w => w.rotation.z -= speed * dt / 0.36);
   cur?.mixer.update(dt); crowd?.update(dt); oval?.update(dt);
   const view = ui.setting(2);
@@ -256,4 +283,4 @@ renderer.setAnimationLoop(() => {
   if (state === 'race') minimap();
   renderer.render(scene, camera);
 });
-window.__game = { pos, get T() { return T; }, get next() { return next; }, get state() { return state; }, get speed() { return speed; } };
+window.__game = { renderer, pos, get T() { return T; }, get next() { return next; }, get state() { return state; }, get speed() { return speed; } };
